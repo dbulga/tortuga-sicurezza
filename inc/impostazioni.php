@@ -211,7 +211,7 @@ function t2ga_sic_pagina()
                 <tr>
                     <th scope="row"><label for="t2ga-soglia-a">Articoli al giorno</label></th>
                     <td><input id="t2ga-soglia-a" class="small-text" type="number" min="0" name="<?php echo esc_attr($n); ?>[soglia_articoli]" value="<?php echo esc_attr($o['soglia_articoli']); ?>">
-                        <span class="description">Avviso quando un utente non fidato ne pubblica più di questi in un giorno.</span></td>
+                        <span class="description">Avviso quando un utente non fidato ne crea (anche programmati o bozze) o ne pubblica più di questi in un giorno, o ne ha più di questi programmati in coda.</span></td>
                 </tr>
                 <tr>
                     <th scope="row"><label for="t2ga-soglia-l">Link esterni</label></th>

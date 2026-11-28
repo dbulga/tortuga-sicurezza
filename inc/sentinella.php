@@ -3,9 +3,11 @@
  * Sentinella: avvisi email quando succede qualcosa di sospetto.
  *
  * Avvisi sui contenuti (solo per utenti non fidati):
+ * - contenuti_creati   più di N contenuti creati in un giorno, in qualsiasi stato (anche programmati)
  * - articoli_troppi    più di N contenuti pubblicati in un giorno dallo stesso utente
- * - parole_sospette    un contenuto pubblicato contiene parole della lista (casino, bet…)
- * - link_esterni       un contenuto pubblicato ha più di N link verso altri siti
+ * - coda_programmati   più di N contenuti programmati in attesa di uscire
+ * - parole_sospette    un contenuto pubblicato o programmato contiene parole della lista (casino, bet…)
+ * - link_esterni       un contenuto pubblicato o programmato ha più di N link verso altri siti
  * - home_modificata    la home page è stata modificata
  * - pagina_modificata  un'altra pagina è stata modificata
  * Avvisi sugli accessi (per chiunque):
@@ -117,7 +119,9 @@ add_action('wp_after_insert_post', 't2ga_sic_controlla_contenuto', 20, 4);
 
 function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
 {
-    if (!$post instanceof WP_Post || $post->post_status !== 'publish') {
+    // Stati di un contenuto vero (non bozze automatiche, revisioni o cestino)
+    $stati = array('publish', 'future', 'pending', 'draft', 'private');
+    if (!$post instanceof WP_Post || !in_array($post->post_status, $stati, true)) {
         return;
     }
     if (wp_is_post_revision($post) || wp_is_post_autosave($post) || (defined('WP_IMPORTING') && WP_IMPORTING)) {
@@ -128,18 +132,23 @@ function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
         return;
     }
 
-    // Chi agisce: l'utente collegato; se manca (pubblicazione programmata) l'autore
+    // Chi agisce: l'utente collegato; se manca (pubblicazione programmata fatta dal cron) l'autore
     $attore = get_current_user_id() ?: (int) $post->post_author;
     if (t2ga_sic_utente_fidato($attore)) {
         return;
     }
 
-    $appena_pubblicato = !$prima instanceof WP_Post || $prima->post_status !== 'publish';
+    $stato_prima       = $prima instanceof WP_Post ? $prima->post_status : 'new';
+    $appena_creato     = in_array($stato_prima, array('new', 'auto-draft'), true);
+    $appena_pubblicato = $post->post_status === 'publish' && $stato_prima !== 'publish';
+    $programmato       = $post->post_status === 'future';
+    $soglia            = (int) t2ga_sic_opzione('soglia_articoli');
     $titolo = wp_strip_all_tags($post->post_title) ?: '(senza titolo)';
     $link   = get_permalink($post) . "\nModifica: " . admin_url('post.php?post=' . $post->ID . '&action=edit');
+    $quando = $programmato ? ' (programmato per il ' . get_date_from_gmt($post->post_date_gmt, 'd/m/Y H:i') . ')' : '';
 
-    // Pagine: avviso a ogni modifica, a parte per la home
-    if ($post->post_type === 'page' && $aggiornamento && !$appena_pubblicato) {
+    // Pagine pubblicate: avviso a ogni modifica, a parte per la home
+    if ($post->post_type === 'page' && $post->post_status === 'publish' && $aggiornamento && !$appena_pubblicato) {
         if ((int) get_option('page_on_front') === (int) $post->ID) {
             t2ga_sic_avviso('home_modificata', 'Home page modificata', "La home page è stata modificata da un utente non fidato.\n{$link}");
         } else {
@@ -147,10 +156,26 @@ function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
         }
     }
 
-    // Troppi contenuti pubblicati oggi dallo stesso utente
-    if ($appena_pubblicato) {
-        $soglia = (int) t2ga_sic_opzione('soglia_articoli');
-        $oggi = new WP_Query(array(
+    // Troppi contenuti CREATI oggi dallo stesso utente, in qualsiasi stato (pubblicati, programmati,
+    // in attesa, bozze): chi crea 50.000 articoli programmati uno al giorno scatta alla creazione
+    if ($appena_creato && $soglia > 0) {
+        $oggi = current_time('Y-m-d');
+        $creati = get_user_meta($attore, 't2ga_sic_creati', true);
+        $creati = (is_array($creati) && ($creati['giorno'] ?? '') === $oggi) ? $creati : array('giorno' => $oggi, 'n' => 0);
+        $creati['n']++;
+        update_user_meta($attore, 't2ga_sic_creati', $creati);
+        if ($creati['n'] > $soglia) {
+            t2ga_sic_avviso(
+                'contenuti_creati',
+                sprintf('%d contenuti creati oggi dallo stesso utente', $creati['n']),
+                sprintf("Lo stesso utente non fidato ha creato oggi %d contenuti (soglia: %d), contando anche programmati, in attesa e bozze. L'ultimo è \"%s\" (stato: %s)%s.\n%s", $creati['n'], $soglia, $titolo, $post->post_status, $quando, $link)
+            );
+        }
+    }
+
+    // Troppi contenuti PUBBLICATI oggi dallo stesso utente (es. tante bozze vecchie pubblicate insieme)
+    if ($appena_pubblicato && $soglia > 0) {
+        $pubblicati = new WP_Query(array(
             'post_type'      => 'any',
             'post_status'    => 'publish',
             'author'         => $attore,
@@ -159,15 +184,38 @@ function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
             'posts_per_page' => $soglia + 1,
             'no_found_rows'  => false,
         ));
-        if ($soglia > 0 && $oggi->found_posts > $soglia) {
+        if ($pubblicati->found_posts > $soglia) {
             t2ga_sic_avviso(
                 'articoli_troppi',
-                sprintf('%d contenuti pubblicati oggi dallo stesso utente', $oggi->found_posts),
-                sprintf("Lo stesso utente non fidato ha pubblicato oggi %d contenuti (soglia: %d). L'ultimo è \"%s\".\n%s", $oggi->found_posts, $soglia, $titolo, $link)
+                sprintf('%d contenuti pubblicati oggi dallo stesso utente', $pubblicati->found_posts),
+                sprintf("Lo stesso utente non fidato ha pubblicato oggi %d contenuti (soglia: %d). L'ultimo è \"%s\".\n%s", $pubblicati->found_posts, $soglia, $titolo, $link)
             );
         }
     }
 
+    // Coda dei programmati: un utente non fidato con più di N contenuti in attesa di uscire
+    if ($programmato && $soglia > 0) {
+        $coda = new WP_Query(array(
+            'post_type'      => 'any',
+            'post_status'    => 'future',
+            'author'         => $attore,
+            'fields'         => 'ids',
+            'posts_per_page' => 1,
+            'no_found_rows'  => false,
+        ));
+        if ($coda->found_posts > $soglia) {
+            t2ga_sic_avviso(
+                'coda_programmati',
+                sprintf('%d contenuti programmati dallo stesso utente', $coda->found_posts),
+                sprintf("Lo stesso utente non fidato ha %d contenuti programmati in attesa di pubblicazione (soglia: %d). L'ultimo è \"%s\"%s.\nElenco: %s\n%s", $coda->found_posts, $soglia, $titolo, $quando, admin_url('edit.php?post_status=future&author=' . $attore), $link)
+            );
+        }
+    }
+
+    // Controlli sul testo: per i contenuti pubblicati e per quelli programmati (prima che escano)
+    if (!in_array($post->post_status, array('publish', 'future'), true)) {
+        return;
+    }
     $contenuto = $post->post_title . "\n" . $post->post_content;
 
     // Parole sospette
@@ -176,7 +224,7 @@ function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
         t2ga_sic_avviso(
             'parole_sospette',
             'Parole sospette in "' . $titolo . '"',
-            'Il contenuto "' . $titolo . '" contiene: ' . implode(', ', $trovate) . ".\n{$link}"
+            'Il contenuto "' . $titolo . '"' . $quando . ' contiene: ' . implode(', ', $trovate) . ".\n{$link}"
         );
     }
 
@@ -187,7 +235,7 @@ function t2ga_sic_controlla_contenuto($post_id, $post, $aggiornamento, $prima)
         t2ga_sic_avviso(
             'link_esterni',
             sprintf('%d link esterni in "%s"', count($esterni), $titolo),
-            sprintf("Il contenuto \"%s\" ha %d link verso altri siti (soglia: %d):\n- %s\n%s", $titolo, count($esterni), $soglia_link, implode("\n- ", array_slice($esterni, 0, 15)), $link)
+            sprintf("Il contenuto \"%s\"%s ha %d link verso altri siti (soglia: %d):\n- %s\n%s", $titolo, $quando, count($esterni), $soglia_link, implode("\n- ", array_slice($esterni, 0, 15)), $link)
         );
     }
 }

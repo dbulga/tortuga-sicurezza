@@ -7,8 +7,8 @@ Impostazioni: **Impostazioni → Tortuga Sicurezza**. Tutto è acceso di default
 
 ## 1. Sentinella
 Email a `assistenza@tortugaweb.it` (modificabile) quando:
-- un utente non fidato pubblica più di **3** contenuti in un giorno;
-- un contenuto pubblicato contiene **parole sospette** (casino, bet, slot, crypto…) o più di **2 link esterni**;
+- un utente non fidato crea più di **3** contenuti in un giorno (anche programmati o bozze), ne pubblica più di 3 o ne ha più di 3 programmati in coda;
+- un contenuto pubblicato o programmato contiene **parole sospette** (casino, bet, slot, crypto…) o più di **2 link esterni**;
 - un utente non fidato modifica la **home** o un'altra **pagina**;
 - viene creato un **utente**, cambiato un **ruolo**, creata una **password applicazione**;
 - il plugin viene **disattivato**.

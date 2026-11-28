@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Tortuga Sicurezza
  * Description:       Sicurezza standard Tortuga per tutti i siti: avvisa via email quando succede qualcosa di sospetto (sentinella), blinda i punti deboli di WordPress e lascia raggiungibili i file che Security Optimizer blocca per errore. Impostazioni → Tortuga Sicurezza.
- * Version:           1.0.1
+ * Version:           1.0.2
  * Author:            Tortuga
  * Author URI:        https://www.tortugaweb.it
  * Requires at least: 6.0
@@ -24,7 +24,7 @@
 
 defined('ABSPATH') || exit;
 
-define('T2GA_SIC_VERSIONE', '1.0.1');
+define('T2GA_SIC_VERSIONE', '1.0.2');
 define('T2GA_SIC_FILE', __FILE__);
 define('T2GA_SIC_DIR', __DIR__);
 
