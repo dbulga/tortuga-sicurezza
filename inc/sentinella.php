@@ -258,6 +258,10 @@ add_action('add_user_role', function ($user_id, $ruolo) {
     if (!$utente || doing_action('user_register')) {
         return;
     }
+    // Utente appena creato: il ruolo iniziale lo segnala già l'avviso "nuovo_utente"
+    if (strtotime($utente->user_registered . ' UTC') > time() - 120) {
+        return;
+    }
     t2ga_sic_avviso(
         'ruolo_cambiato',
         'Ruolo aggiunto: ' . $utente->user_login,
