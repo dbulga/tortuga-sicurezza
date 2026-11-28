@@ -1,0 +1,30 @@
+# A ogni release pubblicata crea tortuga-sicurezza.zip (cartella "tortuga-sicurezza/") e lo allega alla release.
+# I siti con il plugin leggono l'ultima release e la propongono come aggiornamento.
+name: Zip del plugin per la release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Controllo versione
+        run: |
+          VER=$(grep -m1 'Version:' tortuga-sicurezza.php | awk '{print $NF}')
+          COST=$(grep -m1 "T2GA_SIC_VERSIONE'" tortuga-sicurezza.php | grep -o "'[0-9.]*'" | tr -d "'")
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VER" != "$TAG" ] || [ "$COST" != "$TAG" ]; then echo "Versione intestazione ($VER) o costante ($COST) diversa dal tag ($TAG)"; exit 1; fi
+      - name: Controllo sintassi PHP
+        run: for f in $(find . -name '*.php' -not -path './.git/*'); do php -l "$f" || exit 1; done
+      - name: Crea tortuga-sicurezza.zip
+        run: |
+          mkdir -p build/tortuga-sicurezza
+          rsync -a --exclude '.git*' --exclude '.github' --exclude 'README.md' --exclude 'build' ./ build/tortuga-sicurezza/
+          cd build && zip -qr ../tortuga-sicurezza.zip tortuga-sicurezza
+      - name: Allega lo zip alla release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" tortuga-sicurezza.zip --clobber
